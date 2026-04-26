@@ -1,0 +1,74 @@
+baseline_policy:
+  allowed_capabilities:
+    - tool:python
+    - tool:shell
+    - tool:http_fetch
+    - network:egress:http
+    - network:egress:https
+    - network:domain:www.google.com
+  resource_profile:
+    cpus: 0.5
+    memory_limit_mb: 128
+    pids_limit: 64
+  network_policy: disabled
+
+tool_policies:
+  run_python:
+    allowed_capabilities:
+      - tool:python
+    resource_profile:
+      cpus: 0.5
+      memory_limit_mb: 128
+      pids_limit: 64
+    network_policy: disabled
+  run_shell:
+    allowed_capabilities:
+      - tool:shell
+    resource_profile:
+      cpus: 0.25
+      memory_limit_mb: 64
+      pids_limit: 32
+    network_policy: disabled
+  http_fetch:
+    allowed_capabilities:
+      - tool:http_fetch
+      - network:egress:http
+      - network:egress:https
+      - network:domain:www.google.com
+    resource_profile:
+      cpus: 0.25
+      memory_limit_mb: 64
+      pids_limit: 32
+    network_policy: egress
+
+capability_tokens:
+  demo_network:
+    token_id: demo-network
+    token: demo-network-token
+    description: Grants access to the http_fetch demo tool.
+    allowed_capabilities:
+      - tool:http_fetch
+      - network:egress:http
+      - network:egress:https
+      - network:domain:www.google.com
+    allowed_tools:
+      - http_fetch
+  demo_python:
+    token_id: demo-python
+    token: demo-python-token
+    description: Restricts execution to the Python demo tool.
+    allowed_capabilities:
+      - tool:python
+    allowed_tools:
+      - run_python
+  custom_access:
+    token_id: custom-token-001
+    token: my-secret-token-string
+    description: Custom access for network tools.
+    allowed_capabilities:
+      - tool:http_fetch
+      - network:egress:http
+      - network:egress:https
+      - network:domain:www.google.com
+    allowed_tools:
+      - http_fetch
