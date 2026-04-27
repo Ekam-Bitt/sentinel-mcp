@@ -24,12 +24,14 @@ from secure_mcp.schemas import (
 def _docker_ready() -> bool:
     try:
         docker.from_env().ping()
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
     return True
 
 
-pytestmark = pytest.mark.skipif(not _docker_ready(), reason="Docker daemon is not available")
+pytestmark = pytest.mark.skipif(
+    not _docker_ready(), reason="Docker daemon is not available"
+)
 
 
 @pytest.mark.docker
@@ -52,11 +54,19 @@ def test_docker_executor_times_out_long_running_command() -> None:
             timeout_s=1,
         ),
         policy=PolicySet(
-            baseline_policy=PolicyLayer(allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()),
-            tool_policy=PolicyLayer(allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()),
-            request_override_policy=PolicyLayer(allowed_capabilities=set(), resource_profile=ResourceProfile()),
+            baseline_policy=PolicyLayer(
+                allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()
+            ),
+            tool_policy=PolicyLayer(
+                allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()
+            ),
+            request_override_policy=PolicyLayer(
+                allowed_capabilities=set(), resource_profile=ResourceProfile()
+            ),
             resolved_capabilities={"tool:python"},
-            effective_resource_profile=ResourceProfile(cpus=0.5, memory_limit_mb=128, pids_limit=64),
+            effective_resource_profile=ResourceProfile(
+                cpus=0.5, memory_limit_mb=128, pids_limit=64
+            ),
             effective_network_policy=NetworkPolicy.DISABLED,
         ),
         capability_set={"tool:python"},
@@ -64,7 +74,9 @@ def test_docker_executor_times_out_long_running_command() -> None:
             image="python:3.12-alpine",
             command=["python", "-c", "import time; time.sleep(2)"],
             timeout_s=1,
-            resource_profile=ResourceProfile(cpus=0.5, memory_limit_mb=128, pids_limit=64),
+            resource_profile=ResourceProfile(
+                cpus=0.5, memory_limit_mb=128, pids_limit=64
+            ),
             network_disabled=True,
         ),
         trace_metadata={},
@@ -95,11 +107,22 @@ def test_docker_executor_denies_networked_fetch_when_network_disabled() -> None:
             timeout_s=5,
         ),
         policy=PolicySet(
-            baseline_policy=PolicyLayer(allowed_capabilities={"tool:http_fetch", "network:egress:https"}, resource_profile=ResourceProfile()),
-            tool_policy=PolicyLayer(allowed_capabilities={"tool:http_fetch", "network:egress:https"}, resource_profile=ResourceProfile(), network_policy=NetworkPolicy.EGRESS),
-            request_override_policy=PolicyLayer(allowed_capabilities=set(), resource_profile=ResourceProfile()),
+            baseline_policy=PolicyLayer(
+                allowed_capabilities={"tool:http_fetch", "network:egress:https"},
+                resource_profile=ResourceProfile(),
+            ),
+            tool_policy=PolicyLayer(
+                allowed_capabilities={"tool:http_fetch", "network:egress:https"},
+                resource_profile=ResourceProfile(),
+                network_policy=NetworkPolicy.EGRESS,
+            ),
+            request_override_policy=PolicyLayer(
+                allowed_capabilities=set(), resource_profile=ResourceProfile()
+            ),
             resolved_capabilities={"tool:http_fetch", "network:egress:https"},
-            effective_resource_profile=ResourceProfile(cpus=0.25, memory_limit_mb=64, pids_limit=32),
+            effective_resource_profile=ResourceProfile(
+                cpus=0.25, memory_limit_mb=64, pids_limit=32
+            ),
             effective_network_policy=NetworkPolicy.DISABLED,
         ),
         capability_set={"tool:http_fetch", "network:egress:https"},
@@ -108,13 +131,12 @@ def test_docker_executor_denies_networked_fetch_when_network_disabled() -> None:
             command=[
                 "python",
                 "-c",
-                (
-                    "import socket; "
-                    "socket.create_connection(('1.1.1.1', 443), 0.2)"
-                ),
+                ("import socket; socket.create_connection(('1.1.1.1', 443), 0.2)"),
             ],
             timeout_s=5,
-            resource_profile=ResourceProfile(cpus=0.25, memory_limit_mb=64, pids_limit=32),
+            resource_profile=ResourceProfile(
+                cpus=0.25, memory_limit_mb=64, pids_limit=32
+            ),
             network_disabled=True,
         ),
         trace_metadata={},
@@ -143,30 +165,58 @@ def test_docker_executor_routes_networked_fetch_through_proxy() -> None:
             input_schema={},
             image="python:3.12-alpine",
             command=["python", "-c"],
-            capabilities_required={"tool:http_fetch", "network:egress:https", "network:domain:www.google.com"},
+            capabilities_required={
+                "tool:http_fetch",
+                "network:egress:https",
+                "network:domain:www.google.com",
+            },
             timeout_s=10,
         ),
         policy=PolicySet(
             baseline_policy=PolicyLayer(
-                allowed_capabilities={"tool:http_fetch", "network:egress:https", "network:domain:www.google.com"},
+                allowed_capabilities={
+                    "tool:http_fetch",
+                    "network:egress:https",
+                    "network:domain:www.google.com",
+                },
                 resource_profile=ResourceProfile(),
             ),
             tool_policy=PolicyLayer(
-                allowed_capabilities={"tool:http_fetch", "network:egress:https", "network:domain:www.google.com"},
+                allowed_capabilities={
+                    "tool:http_fetch",
+                    "network:egress:https",
+                    "network:domain:www.google.com",
+                },
                 resource_profile=ResourceProfile(),
                 network_policy=NetworkPolicy.EGRESS,
             ),
-            request_override_policy=PolicyLayer(allowed_capabilities=set(), resource_profile=ResourceProfile()),
-            resolved_capabilities={"tool:http_fetch", "network:egress:https", "network:domain:www.google.com"},
-            effective_resource_profile=ResourceProfile(cpus=0.25, memory_limit_mb=64, pids_limit=32),
+            request_override_policy=PolicyLayer(
+                allowed_capabilities=set(), resource_profile=ResourceProfile()
+            ),
+            resolved_capabilities={
+                "tool:http_fetch",
+                "network:egress:https",
+                "network:domain:www.google.com",
+            },
+            effective_resource_profile=ResourceProfile(
+                cpus=0.25, memory_limit_mb=64, pids_limit=32
+            ),
             effective_network_policy=NetworkPolicy.EGRESS,
         ),
-        capability_set={"tool:http_fetch", "network:egress:https", "network:domain:www.google.com"},
+        capability_set={
+            "tool:http_fetch",
+            "network:egress:https",
+            "network:domain:www.google.com",
+        },
         sandbox_config=SandboxConfig(
             image="python:3.12-alpine",
-            command=build_command("http_fetch", {"url": "https://www.google.com", "headers": {}}),
+            command=build_command(
+                "http_fetch", {"url": "https://www.google.com", "headers": {}}
+            ),
             timeout_s=10,
-            resource_profile=ResourceProfile(cpus=0.25, memory_limit_mb=64, pids_limit=32),
+            resource_profile=ResourceProfile(
+                cpus=0.25, memory_limit_mb=64, pids_limit=32
+            ),
             network_disabled=False,
             egress_strategy=EgressStrategy.PROXY,
             egress_allowlist=["www.google.com"],

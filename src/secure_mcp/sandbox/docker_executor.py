@@ -2,21 +2,37 @@
 
 from __future__ import annotations
 
+import logging
+import os
 import selectors
+import shutil
 import subprocess
 import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import docker
-from docker.errors import DockerException
+from docker.errors import APIError, DockerException
 
 from secure_mcp.errors import SandboxExecutionError
-from secure_mcp.schemas import EgressStrategy, ExecutionContext, ExecutionResult, ExecutionStatus
+from secure_mcp.schemas import (
+    EgressStrategy,
+    ExecutionContext,
+    ExecutionResult,
+    ExecutionStatus,
+)
 
 PROXY_CONTAINER_PORT = 8080
 PROXY_NETWORK_ALIAS = "secure-mcp-egress-proxy"
+MANAGED_LABEL_KEY = "secure_mcp.managed"
+REQUEST_LABEL_KEY = "secure_mcp.request_id"
+RESOURCE_LABEL_KEY = "secure_mcp.resource"
+OWNER_PID_LABEL_KEY = "secure_mcp.owner_pid"
+
+logger = logging.getLogger(__name__)
+DOCKER_BIN = shutil.which("docker") or "docker"
 
 PROXY_SCRIPT = """
 import os
@@ -43,7 +59,14 @@ def _resolve_target(host: str, port: int):
     for info in infos:
         address = info[4][0]
         ip = ipaddress.ip_address(address)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
             raise ValueError("resolved address is not permitted")
         validated.append(info)
     if not validated:
@@ -169,14 +192,61 @@ class CapturedLogs:
 class DockerSandboxExecutor:
     """Runs a single tool invocation in a hardened, ephemeral container."""
 
-    def __init__(self, proxy_image: str = "python:3.12-alpine", max_output_bytes: int = 65_536) -> None:
+    def __init__(
+        self, proxy_image: str = "python:3.12-alpine", max_output_bytes: int = 65_536
+    ) -> None:
         self._client = docker.from_env()
         self._proxy_image = proxy_image
         self._max_output_bytes = max_output_bytes
+        self._owner_pid = str(os.getpid())
 
     def ping(self) -> bool:
         self._client.ping()
         return True
+
+    def running_request_ids(self) -> set[str]:
+        containers = self._client.containers.list(
+            filters={"label": f"{MANAGED_LABEL_KEY}=true"}
+        )
+        return {
+            request_id
+            for container in containers
+            if (request_id := container.labels.get(REQUEST_LABEL_KEY))
+        }
+
+    def cleanup_inactive_request_resources(self, active_request_ids: set[str]) -> None:
+        active = set(active_request_ids)
+        for container in self._client.containers.list(
+            all=True, filters={"label": f"{MANAGED_LABEL_KEY}=true"}
+        ):
+            request_id = container.labels.get(REQUEST_LABEL_KEY)
+            owner_pid = container.labels.get(OWNER_PID_LABEL_KEY)
+            if request_id in active and self._pid_is_alive(owner_pid):
+                continue
+            self._remove_container_object(container)
+
+        for network in self._client.networks.list(
+            filters={"label": f"{MANAGED_LABEL_KEY}=true"}
+        ):
+            labels = network.attrs.get("Labels", {}) or {}
+            request_id = labels.get(REQUEST_LABEL_KEY)
+            owner_pid = labels.get(OWNER_PID_LABEL_KEY)
+            if request_id in active and self._pid_is_alive(owner_pid):
+                continue
+            self._remove_network_object(network)
+
+    def terminate_requests(self, request_ids: set[str]) -> None:
+        for request_id in sorted(request_ids):
+            filters = {
+                "label": [
+                    f"{MANAGED_LABEL_KEY}=true",
+                    f"{REQUEST_LABEL_KEY}={request_id}",
+                ]
+            }
+            for container in self._client.containers.list(all=True, filters=filters):
+                self._remove_container_object(container)
+            for network in self._client.networks.list(filters=filters):
+                self._remove_network_object(network)
 
     def run(self, ctx: ExecutionContext) -> ExecutionResult:
         start = time.monotonic()
@@ -189,7 +259,7 @@ class DockerSandboxExecutor:
             if config.egress_strategy == EgressStrategy.PROXY:
                 network_resources = self._prepare_network_proxy(ctx)
 
-            attached_process = subprocess.Popen(
+            attached_process = subprocess.Popen(  # noqa: S603
                 self._build_run_command(ctx, sandbox_name, network_resources),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -213,7 +283,9 @@ class DockerSandboxExecutor:
 
             duration_ms = int((time.monotonic() - start) * 1000)
             exit_code = attached_process.wait(timeout=1)
-            status = ExecutionStatus.SUCCEEDED if exit_code == 0 else ExecutionStatus.FAILED
+            status = (
+                ExecutionStatus.SUCCEEDED if exit_code == 0 else ExecutionStatus.FAILED
+            )
             return ExecutionResult(
                 status=status,
                 output=logs.stdout.text,
@@ -226,15 +298,24 @@ class DockerSandboxExecutor:
                 stderr_bytes_captured=logs.stderr.captured_bytes,
             )
         except subprocess.CalledProcessError as exc:
-            raise SandboxExecutionError("Docker sandbox execution failed") from exc
+            raise self._docker_command_error(
+                "Docker command failed while preparing the sandbox", exc
+            ) from exc
         except (OSError, DockerException) as exc:
-            raise SandboxExecutionError("Docker sandbox execution failed") from exc
+            raise SandboxExecutionError(
+                "Sandbox infrastructure is unavailable",
+                code="sandbox.infrastructure_failed",
+                retryable=True,
+                details={"reason": str(exc)},
+            ) from exc
         finally:
             if attached_process is not None:
                 self._cleanup_process(attached_process)
             self._cleanup_container(sandbox_name)
             if network_resources is not None:
-                self._cleanup_container(network_resources.proxy_container_id or network_resources.proxy_name)
+                self._cleanup_container(
+                    network_resources.proxy_container_id or network_resources.proxy_name
+                )
                 self._cleanup_process(network_resources.proxy_process)
                 self._cleanup_network(network_resources.network_name)
                 self._cleanup_file(network_resources.cidfile_path)
@@ -249,10 +330,27 @@ class DockerSandboxExecutor:
         proxy_process: subprocess.Popen[bytes] | None = None
         cidfile_path = Path(tempfile.gettempdir()) / f"{proxy_name}.cid"
         try:
-            self._docker(["docker", "network", "create", "--internal", network_name], check=True)
-            proxy_process = subprocess.Popen(
+            self._docker(
                 [
-                    "docker",
+                    DOCKER_BIN,
+                    "network",
+                    "create",
+                    "--internal",
+                    "--label",
+                    f"{MANAGED_LABEL_KEY}=true",
+                    "--label",
+                    f"{REQUEST_LABEL_KEY}={ctx.request.request_id}",
+                    "--label",
+                    f"{RESOURCE_LABEL_KEY}=network",
+                    "--label",
+                    f"{OWNER_PID_LABEL_KEY}={self._owner_pid}",
+                    network_name,
+                ],
+                check=True,
+            )
+            proxy_process = subprocess.Popen(  # noqa: S603
+                [
+                    DOCKER_BIN,
                     "run",
                     "--cidfile",
                     str(cidfile_path),
@@ -272,11 +370,19 @@ class DockerSandboxExecutor:
                     "--user",
                     "65534:65534",
                     "--workdir",
-                    "/tmp",
+                    "/tmp",  # noqa: S108
                     "--tmpfs",
-                    "/tmp:rw,noexec,nosuid,size=32m",
+                    "/tmp:rw,noexec,nosuid,size=32m",  # noqa: S108
                     "--security-opt",
                     "no-new-privileges:true",
+                    "--label",
+                    f"{MANAGED_LABEL_KEY}=true",
+                    "--label",
+                    f"{REQUEST_LABEL_KEY}={ctx.request.request_id}",
+                    "--label",
+                    f"{RESOURCE_LABEL_KEY}=proxy",
+                    "--label",
+                    f"{OWNER_PID_LABEL_KEY}={self._owner_pid}",
                     "-e",
                     f"ALLOWED_HOST={host}",
                     "-e",
@@ -292,10 +398,12 @@ class DockerSandboxExecutor:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
             )
-            proxy_container_id = self._wait_for_container_id(cidfile_path, proxy_process)
+            proxy_container_id = self._wait_for_container_id(
+                cidfile_path, proxy_process
+            )
             self._docker(
                 [
-                    "docker",
+                    DOCKER_BIN,
                     "network",
                     "connect",
                     "--alias",
@@ -328,7 +436,7 @@ class DockerSandboxExecutor:
     ) -> list[str]:
         config = ctx.sandbox_config
         command = [
-            "docker",
+            DOCKER_BIN,
             "run",
             "--name",
             sandbox_name,
@@ -345,17 +453,26 @@ class DockerSandboxExecutor:
             "--user",
             config.user,
             "--workdir",
-            "/tmp",
+            "/tmp",  # noqa: S108
             "--security-opt",
             "no-new-privileges:true",
             "--label",
-            f"secure_mcp.request_id={ctx.request.request_id}",
+            f"{MANAGED_LABEL_KEY}=true",
+            "--label",
+            f"{REQUEST_LABEL_KEY}={ctx.request.request_id}",
             "--label",
             f"secure_mcp.tool_name={ctx.tool.name}",
+            "--label",
+            f"{RESOURCE_LABEL_KEY}=sandbox",
+            "--label",
+            f"{OWNER_PID_LABEL_KEY}={self._owner_pid}",
         ]
         if config.network_disabled:
             command.extend(["--network", "none"])
-        elif config.egress_strategy == EgressStrategy.PROXY and network_resources is not None:
+        elif (
+            config.egress_strategy == EgressStrategy.PROXY
+            and network_resources is not None
+        ):
             command.extend(["--network", network_resources.network_name])
             proxy_url = f"http://{PROXY_NETWORK_ALIAS}:{PROXY_CONTAINER_PORT}"
             command.extend(["-e", f"HTTP_PROXY={proxy_url}"])
@@ -392,19 +509,29 @@ class DockerSandboxExecutor:
             from urllib.parse import urlparse
 
             parsed = urlparse(payload)
-        except Exception as exc:  # noqa: BLE001
-            raise SandboxExecutionError("Failed to determine target port") from exc
+        except Exception as exc:
+            raise SandboxExecutionError(
+                "Failed to determine target port",
+                code="sandbox.invalid_network_target",
+                retryable=False,
+            ) from exc
         return parsed.port or (443 if scheme == "https" else 80)
 
     @staticmethod
     def _single_allowed_host(ctx: ExecutionContext) -> str:
         if len(ctx.sandbox_config.egress_allowlist) != 1:
-            raise SandboxExecutionError("Proxy egress requires exactly one allowed host")
+            raise SandboxExecutionError(
+                "Proxy egress requires exactly one allowed host",
+                code="sandbox.invalid_network_policy",
+                retryable=False,
+            )
         return ctx.sandbox_config.egress_allowlist[0]
 
     @staticmethod
-    def _docker(command: list[str], *, timeout: int | None = None, check: bool = False) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
+    def _docker(
+        command: list[str], *, timeout: int | None = None, check: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603
             command,
             capture_output=True,
             text=True,
@@ -413,10 +540,69 @@ class DockerSandboxExecutor:
         )
 
     def _cleanup_container(self, name: str) -> None:
-        self._docker(["docker", "rm", "-f", name], check=False)
+        self._docker([DOCKER_BIN, "rm", "-f", name], check=False)
 
     def _cleanup_network(self, name: str) -> None:
-        self._docker(["docker", "network", "rm", name], check=False)
+        self._docker([DOCKER_BIN, "network", "rm", name], check=False)
+
+    @staticmethod
+    def _remove_container_object(container: Any) -> None:
+        try:
+            container.remove(force=True)
+        except APIError:
+            return
+
+    @staticmethod
+    def _remove_network_object(network: Any) -> None:
+        try:
+            network.reload()
+        except APIError:
+            return
+        containers = (network.attrs.get("Containers") or {}).keys()
+        for container_id in containers:
+            try:
+                network.disconnect(container_id, force=True)
+            except APIError:
+                continue
+        try:
+            network.remove()
+        except APIError:
+            return
+
+    @staticmethod
+    def _pid_is_alive(label_value: str | None) -> bool:
+        if label_value is None:
+            return False
+        try:
+            pid = int(label_value)
+        except ValueError:
+            return False
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+
+    @staticmethod
+    def _docker_command_error(
+        message: str, exc: subprocess.CalledProcessError
+    ) -> SandboxExecutionError:
+        if exc.stdout and exc.stdout.strip():
+            logger.warning(
+                "Sandbox infrastructure command stdout: %s", exc.stdout.strip()
+            )
+        if exc.stderr and exc.stderr.strip():
+            logger.warning(
+                "Sandbox infrastructure command stderr: %s", exc.stderr.strip()
+            )
+        return SandboxExecutionError(
+            message,
+            code="sandbox.infrastructure_failed",
+            retryable=True,
+            details={"exit_code": exc.returncode},
+        )
 
     def _wait_for_container_id(
         self,
@@ -428,16 +614,27 @@ class DockerSandboxExecutor:
             if proxy_process is not None and proxy_process.poll() is not None:
                 stderr = ""
                 if proxy_process.stderr is not None:
-                    stderr = proxy_process.stderr.read().decode("utf-8", errors="replace")
+                    stderr = proxy_process.stderr.read().decode(
+                        "utf-8", errors="replace"
+                    )
+                if stderr.strip():
+                    logger.warning("Egress proxy startup stderr: %s", stderr.strip())
                 raise SandboxExecutionError(
-                    f"Egress proxy exited before publishing a container id: {stderr.strip() or 'unknown error'}"
+                    "Egress proxy exited before publishing a container id",
+                    code="sandbox.infrastructure_failed",
+                    retryable=True,
+                    details={"component": "egress_proxy"},
                 )
             if cidfile_path.exists():
                 container_id = cidfile_path.read_text(encoding="utf-8").strip()
                 if container_id:
                     return container_id
             time.sleep(0.1)
-        raise SandboxExecutionError("Egress proxy did not publish a container id in time")
+        raise SandboxExecutionError(
+            "Egress proxy did not publish a container id in time",
+            code="sandbox.infrastructure_failed",
+            retryable=True,
+        )
 
     @staticmethod
     def _cleanup_process(process: subprocess.Popen[bytes] | None) -> None:
@@ -463,7 +660,9 @@ class DockerSandboxExecutor:
         except OSError:
             return
 
-    def _capture_attached_output(self, process: subprocess.Popen[bytes], timeout: int) -> CapturedLogs:
+    def _capture_attached_output(
+        self, process: subprocess.Popen[bytes], timeout: int
+    ) -> CapturedLogs:
         stdout_buffer = bytearray()
         stderr_buffer = bytearray()
         stdout_truncated = False
@@ -494,9 +693,13 @@ class DockerSandboxExecutor:
                     stream.close()
                     continue
                 if key.data == "stdout":
-                    stdout_truncated = self._append_chunk(stdout_buffer, chunk, stdout_truncated)
+                    stdout_truncated = self._append_chunk(
+                        stdout_buffer, chunk, stdout_truncated
+                    )
                 else:
-                    stderr_truncated = self._append_chunk(stderr_buffer, chunk, stderr_truncated)
+                    stderr_truncated = self._append_chunk(
+                        stderr_buffer, chunk, stderr_truncated
+                    )
 
         process.wait(timeout=1)
 
@@ -505,7 +708,9 @@ class DockerSandboxExecutor:
             stderr=self._finalize_stream(stderr_buffer, stderr_truncated),
         )
 
-    def _append_chunk(self, buffer: bytearray, chunk: bytes | None, already_truncated: bool) -> bool:
+    def _append_chunk(
+        self, buffer: bytearray, chunk: bytes | None, already_truncated: bool
+    ) -> bool:
         if chunk is None or already_truncated:
             return already_truncated
         remaining = self._max_output_bytes - len(buffer)

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
@@ -14,7 +14,13 @@ from secure_mcp.audit import AuditLogger
 from secure_mcp.auth import RequestAuthenticator
 from secure_mcp.config import Settings, get_settings
 from secure_mcp.gateway import build_admin_router, build_mcp_server
-from secure_mcp.hooks import AuditEnrichmentHook, DeadlineHook, HookManager, PolicyEnforcementHook, SandboxPolicyHook
+from secure_mcp.hooks import (
+    AuditEnrichmentHook,
+    DeadlineHook,
+    HookManager,
+    PolicyEnforcementHook,
+    SandboxPolicyHook,
+)
 from secure_mcp.orchestrator import ToolOrchestrator
 from secure_mcp.policy import CapabilityTokenManager, PolicyEngine
 from secure_mcp.registry import ToolRegistry
@@ -46,7 +52,9 @@ class RequestSizeLimitMiddleware:
             chunk = message.get("body", b"")
             body.extend(chunk)
             if len(body) > self.max_body_size:
-                response = JSONResponse({"detail": "Request payload too large"}, status_code=413)
+                response = JSONResponse(
+                    {"detail": "Request payload too large"}, status_code=413
+                )
                 await response(scope, receive, send)
                 return
 
@@ -56,7 +64,9 @@ class RequestSizeLimitMiddleware:
         message_iter = iter(buffered_messages)
 
         async def replay_receive() -> Message:
-            return next(message_iter, {"type": "http.request", "body": b"", "more_body": False})
+            return next(
+                message_iter, {"type": "http.request", "body": b"", "more_body": False}
+            )
 
         await self.app(scope, replay_receive, send)
 
@@ -76,19 +86,25 @@ async def build_runtime(settings: Settings) -> tuple[ToolOrchestrator, ToolRegis
 
     orchestrator = ToolOrchestrator(
         registry=registry,
-        policy_engine=PolicyEngine(settings.load_baseline_policy(), settings.load_tool_policies()),
+        policy_engine=PolicyEngine(
+            settings.load_baseline_policy(), settings.load_tool_policies()
+        ),
         hook_manager=hook_manager,
         sandbox_executor=DockerSandboxExecutor(
             proxy_image=settings.proxy_image,
             max_output_bytes=settings.sandbox_output_limit_bytes,
         ),
         audit_logger=AuditLogger(settings.audit_log_path),
-        token_manager=CapabilityTokenManager(settings.token_store_path, settings.load_capability_tokens()),
+        token_manager=CapabilityTokenManager(
+            settings.token_store_path, settings.load_capability_tokens()
+        ),
         controls_store_path=settings.controls_store_path,
         max_concurrent_executions=settings.max_concurrent_executions,
         max_concurrent_per_session=settings.max_concurrent_per_session,
         session_rate_limit=settings.session_rate_limit,
         session_rate_limit_window_seconds=settings.session_rate_limit_window_seconds,
+        lease_ttl_seconds=settings.lease_ttl_seconds,
+        lease_heartbeat_interval_seconds=settings.lease_heartbeat_interval_seconds,
         enforce_capability_tokens_for_network=settings.enforce_capability_tokens_for_network,
     )
     return orchestrator, registry
@@ -101,19 +117,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         orchestrator, registry = await build_runtime(settings)
+        await orchestrator.reconcile_runtime_state()
         app.state.orchestrator = orchestrator
         app.state.registry = registry
         app.state.settings = settings
         mcp = build_mcp_server(orchestrator)
         mcp_app = mcp.streamable_http_app()
         app.mount(settings.mcp_mount_path, mcp_app)
-        async with mcp_app.router.lifespan_context(mcp_app):
-            yield
+        try:
+            async with mcp_app.router.lifespan_context(mcp_app):
+                yield
+        finally:
+            await orchestrator.shutdown(settings.shutdown_grace_period_seconds)
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
     app.state.settings = settings
     app.state.authenticator = authenticator
-    app.add_middleware(RequestSizeLimitMiddleware, max_body_size=settings.request_size_limit_bytes)
+    app.add_middleware(
+        RequestSizeLimitMiddleware, max_body_size=settings.request_size_limit_bytes
+    )
 
     @app.middleware("http")
     async def enforce_execution_auth(request: Request, call_next):

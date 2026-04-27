@@ -32,7 +32,10 @@ def build_mcp_server(orchestrator: ToolOrchestrator) -> FastMCP:
         ),
     )
 
-    @mcp.tool(name="run_python", description="Execute a constrained Python snippet in an isolated container.")
+    @mcp.tool(
+        name="run_python",
+        description="Execute a constrained Python snippet in an isolated container.",
+    )
     async def run_python(
         code: str,
         session_id: str = "mcp-session",
@@ -50,7 +53,10 @@ def build_mcp_server(orchestrator: ToolOrchestrator) -> FastMCP:
             )
         )
 
-    @mcp.tool(name="run_shell", description="Execute an allowlisted shell command in an isolated container.")
+    @mcp.tool(
+        name="run_shell",
+        description="Execute an allowlisted shell command in an isolated container.",
+    )
     async def run_shell(
         command: str,
         session_id: str = "mcp-session",
@@ -68,7 +74,10 @@ def build_mcp_server(orchestrator: ToolOrchestrator) -> FastMCP:
             )
         )
 
-    @mcp.tool(name="http_fetch", description="Fetch an HTTP or HTTPS resource in an isolated container.")
+    @mcp.tool(
+        name="http_fetch",
+        description="Fetch an HTTP or HTTPS resource in an isolated container.",
+    )
     async def http_fetch(
         url: str,
         headers: dict[str, str] | None = None,

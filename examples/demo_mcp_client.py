@@ -6,7 +6,6 @@ import anyio
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-
 MCP_URL = "http://127.0.0.1:8000/mcp/"
 
 
@@ -20,7 +19,9 @@ async def run_demo() -> None:
             for tool in tools.tools:
                 print(f"- {tool.name}: {tool.description}")
 
-            result = await session.call_tool("run_python", {"code": "print('hello from mcp')" })
+            result = await session.call_tool(
+                "run_python", {"code": "print('hello from mcp')"}
+            )
             print("\n== run_python result ==")
             print(result.model_dump_json(indent=2))
 

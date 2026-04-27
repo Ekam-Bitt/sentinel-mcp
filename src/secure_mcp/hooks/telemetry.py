@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 
 from secure_mcp.hooks.base import Hook
 from secure_mcp.schemas import ExecutionContext, ExecutionResult, ToolDefinition
@@ -11,7 +11,7 @@ from secure_mcp.schemas import ExecutionContext, ExecutionResult, ToolDefinition
 class AuditEnrichmentHook(Hook):
     name = "audit_enrichment"
 
-    async def on_register(self, tool: ToolDefinition) -> None:
+    async def on_register(self, _tool: ToolDefinition) -> None:
         return None
 
     async def before_execute(self, ctx: ExecutionContext) -> None:
@@ -31,7 +31,9 @@ class AuditEnrichmentHook(Hook):
             },
         )
 
-    async def after_execute(self, result: ExecutionResult, ctx: ExecutionContext) -> None:
+    async def after_execute(
+        self, result: ExecutionResult, ctx: ExecutionContext
+    ) -> None:
         ctx.merge_trace(
             {
                 "finished_at": datetime.now(UTC).isoformat(),
@@ -51,10 +53,14 @@ class AuditEnrichmentHook(Hook):
             },
         )
 
-    async def on_error(self, err: Exception, ctx: ExecutionContext | None = None) -> None:
+    async def on_error(
+        self, err: Exception, ctx: ExecutionContext | None = None
+    ) -> None:
         if ctx is not None:
             ctx.set_trace_value("error", str(err))
-            ctx.merge_trace_section("audit_enrichment", {"error_type": err.__class__.__name__})
+            ctx.merge_trace_section(
+                "audit_enrichment", {"error_type": err.__class__.__name__}
+            )
 
     async def on_cleanup(self, ctx: ExecutionContext | None = None) -> None:
         if ctx is not None:

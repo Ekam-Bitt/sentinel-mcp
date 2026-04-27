@@ -6,7 +6,7 @@ from secure_mcp.policy import capability_allows, normalize_capability
 
 
 def test_normalize_capability_rejects_traversal() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Path traversal is not allowed"):
         normalize_capability("fs:read:/tmp/../etc/passwd")
 
 

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from secure_mcp.errors import CapabilityTokenError
 from secure_mcp.schemas import (
+    AuditEvent,
     CapabilityTokenInventory,
     CapabilityTokenRotationResult,
     ExecutionRequest,
@@ -51,7 +52,9 @@ def build_admin_router() -> APIRouter:
         return {"docker": orchestrator.ping_sandbox()}
 
     @router.post("/execute", response_model=ExecutionResult)
-    async def execute(payload: AdminExecutionPayload, request: Request) -> ExecutionResult:
+    async def execute(
+        payload: AdminExecutionPayload, request: Request
+    ) -> ExecutionResult:
         orchestrator = request.app.state.orchestrator
         execution_request = ExecutionRequest(
             request_id=str(uuid4()),
@@ -65,13 +68,22 @@ def build_admin_router() -> APIRouter:
         )
         return await orchestrator.execute(execution_request)
 
+    @router.get("/audit/{request_id}", response_model=list[AuditEvent])
+    async def audit_events(request_id: str, request: Request) -> list[AuditEvent]:
+        orchestrator = request.app.state.orchestrator
+        return orchestrator.list_audit_events(request_id)
+
     @router.get("/tokens", response_model=list[CapabilityTokenInventory])
     async def list_tokens(request: Request) -> list[CapabilityTokenInventory]:
         orchestrator = request.app.state.orchestrator
         return orchestrator.list_capability_tokens()
 
-    @router.post("/tokens/{token_id}/rotate", response_model=CapabilityTokenRotationResult)
-    async def rotate_token(token_id: str, request: Request) -> CapabilityTokenRotationResult:
+    @router.post(
+        "/tokens/{token_id}/rotate", response_model=CapabilityTokenRotationResult
+    )
+    async def rotate_token(
+        token_id: str, request: Request
+    ) -> CapabilityTokenRotationResult:
         orchestrator = request.app.state.orchestrator
         try:
             return orchestrator.rotate_capability_token(token_id)

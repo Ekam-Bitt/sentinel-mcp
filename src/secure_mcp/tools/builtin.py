@@ -12,9 +12,25 @@ from pydantic import AnyHttpUrl, BaseModel, Field, ValidationError
 
 from secure_mcp.config import Settings
 from secure_mcp.errors import ToolValidationError
-from secure_mcp.schemas import HookBinding, HookFailureMode, NetworkPolicy, ResourceProfile, ToolDefinition
+from secure_mcp.schemas import (
+    HookBinding,
+    HookFailureMode,
+    NetworkPolicy,
+    ResourceProfile,
+    ToolDefinition,
+)
 
-ALLOWED_SHELL_COMMANDS = {"cat", "date", "echo", "head", "ls", "printf", "pwd", "tail", "whoami"}
+ALLOWED_SHELL_COMMANDS = {
+    "cat",
+    "date",
+    "echo",
+    "head",
+    "ls",
+    "printf",
+    "pwd",
+    "tail",
+    "whoami",
+}
 
 
 class RunPythonArgs(BaseModel):
@@ -46,7 +62,9 @@ def validate_arguments(tool_name: str, arguments: dict[str, Any]) -> dict[str, A
         raise ToolValidationError(f"Invalid arguments for {tool_name}") from exc
 
 
-def compute_required_capabilities(tool_name: str, arguments: dict[str, Any]) -> set[str]:
+def compute_required_capabilities(
+    tool_name: str, arguments: dict[str, Any]
+) -> set[str]:
     if tool_name == "run_python":
         return {"tool:python"}
     if tool_name == "run_shell":
@@ -57,7 +75,9 @@ def compute_required_capabilities(tool_name: str, arguments: dict[str, Any]) -> 
         scheme = parsed.scheme.lower()
         host = (parsed.hostname or "").lower()
         if scheme not in {"http", "https"}:
-            raise ToolValidationError(f"Unsupported URL scheme for http_fetch: {scheme}")
+            raise ToolValidationError(
+                f"Unsupported URL scheme for http_fetch: {scheme}"
+            )
         if not host:
             raise ToolValidationError("http_fetch requires a URL with a hostname")
         try:
@@ -65,7 +85,9 @@ def compute_required_capabilities(tool_name: str, arguments: dict[str, Any]) -> 
         except ValueError:
             pass
         else:
-            raise ToolValidationError("http_fetch requires a DNS hostname, not a literal IP address")
+            raise ToolValidationError(
+                "http_fetch requires a DNS hostname, not a literal IP address"
+            )
         return {"tool:http_fetch", f"network:egress:{scheme}", f"network:domain:{host}"}
     raise ToolValidationError(f"Unknown tool for capability resolution: {tool_name}")
 
@@ -106,12 +128,11 @@ def build_command(tool_name: str, arguments: dict[str, Any]) -> list[str]:
                 "response.close()",
             ]
         )
-        command = [
+        return [
             "python",
             "-c",
             script,
         ]
-        return command
     raise ToolValidationError(f"Unknown tool for command rendering: {tool_name}")
 
 
@@ -131,7 +152,9 @@ def build_builtin_registry(settings: Settings) -> list[ToolDefinition]:
             command=["python", "-c"],
             timeout_s=5,
             capabilities_required={"tool:python"},
-            resource_profile=ResourceProfile(cpus=0.5, memory_limit_mb=128, pids_limit=64),
+            resource_profile=ResourceProfile(
+                cpus=0.5, memory_limit_mb=128, pids_limit=64
+            ),
             network_policy=NetworkPolicy.DISABLED,
             hook_chain=hooks,
         ),
@@ -143,7 +166,9 @@ def build_builtin_registry(settings: Settings) -> list[ToolDefinition]:
             command=[],
             timeout_s=5,
             capabilities_required={"tool:shell"},
-            resource_profile=ResourceProfile(cpus=0.25, memory_limit_mb=64, pids_limit=32),
+            resource_profile=ResourceProfile(
+                cpus=0.25, memory_limit_mb=64, pids_limit=32
+            ),
             network_policy=NetworkPolicy.DISABLED,
             hook_chain=hooks,
         ),
@@ -155,7 +180,9 @@ def build_builtin_registry(settings: Settings) -> list[ToolDefinition]:
             command=["python", "-c"],
             timeout_s=10,
             capabilities_required={"tool:http_fetch"},
-            resource_profile=ResourceProfile(cpus=0.25, memory_limit_mb=64, pids_limit=32),
+            resource_profile=ResourceProfile(
+                cpus=0.25, memory_limit_mb=64, pids_limit=32
+            ),
             network_policy=NetworkPolicy.EGRESS,
             hook_chain=hooks,
         ),

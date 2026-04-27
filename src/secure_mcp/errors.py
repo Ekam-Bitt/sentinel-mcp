@@ -24,6 +24,19 @@ class HookExecutionError(SecureMCPError):
 class SandboxExecutionError(SecureMCPError):
     """Raised when sandbox execution cannot complete successfully."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "sandbox.execution_failed",
+        retryable: bool = True,
+        details: dict[str, object] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
+        self.details = details or {}
+
 
 class RateLimitExceededError(SecureMCPError):
     """Raised when a session exceeds the configured request quota."""

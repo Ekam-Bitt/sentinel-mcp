@@ -27,7 +27,9 @@ async def test_hook_manager_fails_closed() -> None:
     )
 
     with pytest.raises(HookExecutionError):
-        await manager.on_register(tool, [HookBinding(name="failing", failure_mode=HookFailureMode.FAIL)])
+        await manager.on_register(
+            tool, [HookBinding(name="failing", failure_mode=HookFailureMode.FAIL)]
+        )
 
 
 @pytest.mark.asyncio
@@ -41,7 +43,9 @@ async def test_hook_manager_can_continue_on_noncritical_failure() -> None:
         command=["echo"],
     )
 
-    await manager.on_register(tool, [HookBinding(name="failing", failure_mode=HookFailureMode.CONTINUE)])
+    await manager.on_register(
+        tool, [HookBinding(name="failing", failure_mode=HookFailureMode.CONTINUE)]
+    )
 
 
 @pytest.mark.asyncio
@@ -56,6 +60,8 @@ async def test_hook_manager_logs_continue_failures(caplog) -> None:
     )
 
     with caplog.at_level("ERROR"):
-        await manager.on_register(tool, [HookBinding(name="failing", failure_mode=HookFailureMode.CONTINUE)])
+        await manager.on_register(
+            tool, [HookBinding(name="failing", failure_mode=HookFailureMode.CONTINUE)]
+        )
 
     assert "Hook 'failing' failed during 'on_register'" in caplog.text

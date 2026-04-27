@@ -45,7 +45,10 @@ def test_admin_execute_runs_real_docker_sandbox(tmp_path: Path) -> None:
         response = client.post(
             "/admin/execute",
             headers={"authorization": "Bearer integration-secret"},
-            json={"tool_name": "run_python", "arguments": {"code": "print('hello from real docker')"}},
+            json={
+                "tool_name": "run_python",
+                "arguments": {"code": "print('hello from real docker')"},
+            },
         )
 
     body = response.json()

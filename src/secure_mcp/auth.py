@@ -18,7 +18,9 @@ class RequestAuthenticator:
         self._settings = settings
 
     def protects_path(self, path: str) -> bool:
-        return self._matches_mount(path, "/admin") or self._matches_mount(path, self._settings.mcp_mount_path)
+        return self._matches_mount(path, "/admin") or self._matches_mount(
+            path, self._settings.mcp_mount_path
+        )
 
     def authenticate_request(self, request: Request) -> None:
         if not self.protects_path(request.url.path):
@@ -56,7 +58,9 @@ class RequestAuthenticator:
             raise RuntimeError("Bearer auth mode is configured without a bearer token")
         expected_header = f"Bearer {expected_token}"
         if request.headers.get("authorization", "") != expected_header:
-            raise self._unauthorized("Execution API authentication required", challenge="Bearer")
+            raise self._unauthorized(
+                "Execution API authentication required", challenge="Bearer"
+            )
 
     @staticmethod
     def _matches_mount(path: str, prefix: str) -> bool:

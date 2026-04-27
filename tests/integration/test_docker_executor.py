@@ -23,12 +23,14 @@ from secure_mcp.schemas import (
 def _docker_ready() -> bool:
     try:
         docker.from_env().ping()
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
     return True
 
 
-pytestmark = pytest.mark.skipif(not _docker_ready(), reason="Docker daemon is not available")
+pytestmark = pytest.mark.skipif(
+    not _docker_ready(), reason="Docker daemon is not available"
+)
 
 
 @pytest.mark.docker
@@ -52,11 +54,19 @@ def test_docker_executor_runs_python_snippet() -> None:
         ),
         tool=tool,
         policy=PolicySet(
-            baseline_policy=PolicyLayer(allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()),
-            tool_policy=PolicyLayer(allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()),
-            request_override_policy=PolicyLayer(allowed_capabilities=set(), resource_profile=ResourceProfile()),
+            baseline_policy=PolicyLayer(
+                allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()
+            ),
+            tool_policy=PolicyLayer(
+                allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()
+            ),
+            request_override_policy=PolicyLayer(
+                allowed_capabilities=set(), resource_profile=ResourceProfile()
+            ),
             resolved_capabilities={"tool:python"},
-            effective_resource_profile=ResourceProfile(cpus=0.5, memory_limit_mb=128, pids_limit=64),
+            effective_resource_profile=ResourceProfile(
+                cpus=0.5, memory_limit_mb=128, pids_limit=64
+            ),
             effective_network_policy=NetworkPolicy.DISABLED,
         ),
         capability_set={"tool:python"},
@@ -64,7 +74,9 @@ def test_docker_executor_runs_python_snippet() -> None:
             image="python:3.12-alpine",
             command=["python", "-c", "print('hi')"],
             timeout_s=5,
-            resource_profile=ResourceProfile(cpus=0.5, memory_limit_mb=128, pids_limit=64),
+            resource_profile=ResourceProfile(
+                cpus=0.5, memory_limit_mb=128, pids_limit=64
+            ),
             network_disabled=True,
         ),
         trace_metadata={},
@@ -97,11 +109,19 @@ def test_docker_executor_truncates_large_output() -> None:
         ),
         tool=tool,
         policy=PolicySet(
-            baseline_policy=PolicyLayer(allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()),
-            tool_policy=PolicyLayer(allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()),
-            request_override_policy=PolicyLayer(allowed_capabilities=set(), resource_profile=ResourceProfile()),
+            baseline_policy=PolicyLayer(
+                allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()
+            ),
+            tool_policy=PolicyLayer(
+                allowed_capabilities={"tool:python"}, resource_profile=ResourceProfile()
+            ),
+            request_override_policy=PolicyLayer(
+                allowed_capabilities=set(), resource_profile=ResourceProfile()
+            ),
             resolved_capabilities={"tool:python"},
-            effective_resource_profile=ResourceProfile(cpus=0.5, memory_limit_mb=128, pids_limit=64),
+            effective_resource_profile=ResourceProfile(
+                cpus=0.5, memory_limit_mb=128, pids_limit=64
+            ),
             effective_network_policy=NetworkPolicy.DISABLED,
         ),
         capability_set={"tool:python"},
@@ -109,7 +129,9 @@ def test_docker_executor_truncates_large_output() -> None:
             image="python:3.12-alpine",
             command=["python", "-c", "print('x' * 4096)"],
             timeout_s=5,
-            resource_profile=ResourceProfile(cpus=0.5, memory_limit_mb=128, pids_limit=64),
+            resource_profile=ResourceProfile(
+                cpus=0.5, memory_limit_mb=128, pids_limit=64
+            ),
             network_disabled=True,
         ),
         trace_metadata={},
@@ -121,3 +143,54 @@ def test_docker_executor_truncates_large_output() -> None:
     assert result.output_truncated is True
     assert result.output_bytes_captured == 128
     assert "...[truncated after 128 bytes]" in result.output
+
+
+@pytest.mark.docker
+def test_docker_executor_reaps_dead_owner_resources() -> None:
+    client = docker.from_env()
+    request_id = f"orphan-{uuid4().hex[:8]}"
+    network_name = f"secure-mcp-orphan-net-{uuid4().hex[:8]}"
+    container_name = f"secure-mcp-orphan-container-{uuid4().hex[:8]}"
+
+    network = client.networks.create(
+        network_name,
+        internal=True,
+        labels={
+            "secure_mcp.managed": "true",
+            "secure_mcp.request_id": request_id,
+            "secure_mcp.resource": "network",
+            "secure_mcp.owner_pid": "999999",
+        },
+    )
+    container = client.containers.run(
+        "python:3.12-alpine",
+        ["sleep", "60"],
+        name=container_name,
+        detach=True,
+        labels={
+            "secure_mcp.managed": "true",
+            "secure_mcp.request_id": request_id,
+            "secure_mcp.resource": "sandbox",
+            "secure_mcp.owner_pid": "999999",
+        },
+    )
+
+    try:
+        executor = DockerSandboxExecutor()
+        executor.cleanup_inactive_request_resources({request_id})
+    finally:
+        try:
+            container.reload()
+            container.remove(force=True)
+        except Exception:
+            pass
+        try:
+            network.reload()
+            network.remove()
+        except Exception:
+            pass
+
+    with pytest.raises(docker.errors.NotFound):
+        client.containers.get(container.id)
+    with pytest.raises(docker.errors.NotFound):
+        client.networks.get(network.id)

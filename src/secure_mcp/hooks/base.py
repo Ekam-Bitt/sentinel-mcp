@@ -10,17 +10,21 @@ class Hook:
 
     name = "hook"
 
-    async def on_register(self, tool: ToolDefinition) -> None:
+    async def on_register(self, _tool: ToolDefinition) -> None:
         return None
 
-    async def before_execute(self, ctx: ExecutionContext) -> None:
+    async def before_execute(self, _ctx: ExecutionContext) -> None:
         return None
 
-    async def after_execute(self, result: ExecutionResult, ctx: ExecutionContext) -> None:
+    async def after_execute(
+        self, _result: ExecutionResult, _ctx: ExecutionContext
+    ) -> None:
         return None
 
-    async def on_error(self, err: Exception, ctx: ExecutionContext | None = None) -> None:
+    async def on_error(
+        self, _err: Exception, _ctx: ExecutionContext | None = None
+    ) -> None:
         return None
 
-    async def on_cleanup(self, ctx: ExecutionContext | None = None) -> None:
+    async def on_cleanup(self, _ctx: ExecutionContext | None = None) -> None:
         return None

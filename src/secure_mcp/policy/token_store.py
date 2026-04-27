@@ -10,7 +10,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from secure_mcp.errors import CapabilityTokenError
-from secure_mcp.schemas import CapabilityToken, CapabilityTokenInventory, CapabilityTokenRotationResult
+from secure_mcp.schemas import (
+    CapabilityToken,
+    CapabilityTokenInventory,
+    CapabilityTokenRotationResult,
+)
 
 
 class SQLiteCapabilityTokenStore:
@@ -80,8 +84,10 @@ class SQLiteCapabilityTokenStore:
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT token_id, token, description, allowed_capabilities, allowed_tools, session_prefix,
-                       expires_at, created_at, updated_at, last_used_at, revoked_at
+                SELECT
+                    token_id, token, description, allowed_capabilities,
+                    allowed_tools, session_prefix, expires_at, created_at,
+                    updated_at, last_used_at, revoked_at
                 FROM capability_tokens
                 WHERE token = ?
                 """,
@@ -93,7 +99,11 @@ class SQLiteCapabilityTokenStore:
         with self._lock, self._connect() as conn:
             conn.execute(
                 "UPDATE capability_tokens SET last_used_at = ?, updated_at = ? WHERE token_id = ?",
-                (datetime.now(UTC).isoformat(), datetime.now(UTC).isoformat(), token_id),
+                (
+                    datetime.now(UTC).isoformat(),
+                    datetime.now(UTC).isoformat(),
+                    token_id,
+                ),
             )
             conn.commit()
 
@@ -122,7 +132,9 @@ class SQLiteCapabilityTokenStore:
                 (new_token, now, token_id),
             )
             if cursor.rowcount == 0:
-                raise CapabilityTokenError(f"Capability token '{token_id}' does not exist")
+                raise CapabilityTokenError(
+                    f"Capability token '{token_id}' does not exist"
+                )
             row = conn.execute(
                 """
                 SELECT token_id, description, allowed_capabilities, allowed_tools, session_prefix,
@@ -152,7 +164,9 @@ class SQLiteCapabilityTokenStore:
                 (now, now, token_id),
             )
             if cursor.rowcount == 0:
-                raise CapabilityTokenError(f"Capability token '{token_id}' does not exist")
+                raise CapabilityTokenError(
+                    f"Capability token '{token_id}' does not exist"
+                )
             row = conn.execute(
                 """
                 SELECT token_id, description, allowed_capabilities, allowed_tools, session_prefix,
@@ -187,11 +201,15 @@ class SQLiteCapabilityTokenStore:
             )
             columns = {
                 row[1]
-                for row in conn.execute("PRAGMA table_info(capability_tokens)").fetchall()
+                for row in conn.execute(
+                    "PRAGMA table_info(capability_tokens)"
+                ).fetchall()
             }
             for column in ("created_at", "updated_at", "last_used_at", "revoked_at"):
                 if column not in columns:
-                    conn.execute(f"ALTER TABLE capability_tokens ADD COLUMN {column} TEXT")
+                    conn.execute(
+                        f"ALTER TABLE capability_tokens ADD COLUMN {column} TEXT"
+                    )
             conn.commit()
 
     def _connect(self) -> sqlite3.Connection:

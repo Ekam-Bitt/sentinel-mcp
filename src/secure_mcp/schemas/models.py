@@ -5,16 +5,25 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_serializer, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    field_serializer,
+    field_validator,
+)
 
 
 def _freeze_value(value: Any) -> Any:
     if isinstance(value, Mapping):
-        return MappingProxyType({str(key): _freeze_value(item) for key, item in value.items()})
+        return MappingProxyType(
+            {str(key): _freeze_value(item) for key, item in value.items()}
+        )
     if isinstance(value, tuple):
         return tuple(_freeze_value(item) for item in value)
     if isinstance(value, list):
@@ -43,7 +52,9 @@ class FrozenModel(BaseModel):
 class FrozenMapping(Mapping[str, Any]):
     def __init__(self, value: Mapping[str, Any] | None = None) -> None:
         payload = value or {}
-        self._data = MappingProxyType({str(key): _freeze_value(item) for key, item in payload.items()})
+        self._data = MappingProxyType(
+            {str(key): _freeze_value(item) for key, item in payload.items()}
+        )
 
     def __getitem__(self, key: str) -> Any:
         return self._data[key]
@@ -58,22 +69,22 @@ class FrozenMapping(Mapping[str, Any]):
         return _thaw_value(self._data)
 
 
-class NetworkPolicy(str, Enum):
+class NetworkPolicy(StrEnum):
     DISABLED = "disabled"
     EGRESS = "egress"
 
 
-class EgressStrategy(str, Enum):
+class EgressStrategy(StrEnum):
     NONE = "none"
     PROXY = "proxy"
 
 
-class HookFailureMode(str, Enum):
+class HookFailureMode(StrEnum):
     FAIL = "fail"
     CONTINUE = "continue"
 
 
-class ExecutionStatus(str, Enum):
+class ExecutionStatus(StrEnum):
     PENDING = "pending"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
@@ -81,7 +92,7 @@ class ExecutionStatus(str, Enum):
     TIMED_OUT = "timed_out"
 
 
-class ErrorCategory(str, Enum):
+class ErrorCategory(StrEnum):
     VALIDATION = "validation"
     POLICY = "policy"
     TOKEN = "token"
@@ -92,7 +103,7 @@ class ErrorCategory(str, Enum):
     TOOL = "tool"
 
 
-class IncidentSeverity(str, Enum):
+class IncidentSeverity(StrEnum):
     INFO = "info"
     WARNING = "warning"
     ERROR = "error"
@@ -196,7 +207,9 @@ class SandboxConfig(FrozenModel):
     egress_allowlist: tuple[str, ...] = Field(default_factory=tuple)
     user: str = "65534:65534"
     read_only_rootfs: bool = True
-    tmpfs: tuple[str, ...] = Field(default_factory=lambda: ("/tmp:rw,noexec,nosuid,size=64m",))
+    tmpfs: tuple[str, ...] = Field(
+        default_factory=lambda: ("/tmp:rw,noexec,nosuid,size=64m",)  # noqa: S108
+    )
     cap_drop: tuple[str, ...] = Field(default_factory=lambda: ("ALL",))
 
 

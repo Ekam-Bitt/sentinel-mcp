@@ -6,14 +6,20 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from secure_mcp.errors import CapabilityTokenError, CapabilityTokenSessionScopeError
-from secure_mcp.schemas import CapabilityToken, CapabilityTokenInventory, CapabilityTokenRotationResult
 from secure_mcp.policy.token_store import SQLiteCapabilityTokenStore
+from secure_mcp.schemas import (
+    CapabilityToken,
+    CapabilityTokenInventory,
+    CapabilityTokenRotationResult,
+)
 
 
 class CapabilityTokenManager:
     """Resolves and validates locally configured capability tokens."""
 
-    def __init__(self, store_path: Path, seed_tokens: dict[str, CapabilityToken] | None = None) -> None:
+    def __init__(
+        self, store_path: Path, seed_tokens: dict[str, CapabilityToken] | None = None
+    ) -> None:
         self._store = SQLiteCapabilityTokenStore(store_path)
         if seed_tokens:
             self._store.upsert_many(seed_tokens)
@@ -32,8 +38,14 @@ class CapabilityTokenManager:
 
     @staticmethod
     def ensure_tool_allowed(token: CapabilityToken | None, tool_name: str) -> None:
-        if token is not None and token.allowed_tools and tool_name not in token.allowed_tools:
-            raise CapabilityTokenError(f"Capability token does not allow tool '{tool_name}'")
+        if (
+            token is not None
+            and token.allowed_tools
+            and tool_name not in token.allowed_tools
+        ):
+            raise CapabilityTokenError(
+                f"Capability token does not allow tool '{tool_name}'"
+            )
 
     @staticmethod
     def ensure_session_allowed(token: CapabilityToken | None, session_id: str) -> None:

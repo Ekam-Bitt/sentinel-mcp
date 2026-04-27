@@ -23,4 +23,8 @@ def test_root_and_tools_listing(monkeypatch, runtime) -> None:
     assert root.json()["mcp_path"] == "/mcp"
     assert tools.status_code == 200
     assert tokens.status_code == 200
-    assert {tool["name"] for tool in tools.json()} == {"run_python", "run_shell", "http_fetch"}
+    assert {tool["name"] for tool in tools.json()} == {
+        "run_python",
+        "run_shell",
+        "http_fetch",
+    }

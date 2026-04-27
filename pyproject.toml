@@ -45,3 +45,41 @@ asyncio_mode = "auto"
 markers = [
   "docker: requires a working Docker daemon",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "I",       # isort
+    "N",       # pep8-naming
+    "UP",      # pyupgrade
+    "B",       # flake8-bugbear
+    "S",       # flake8-bandit
+    "C4",      # flake8-comprehensions
+    "PT",      # flake8-pytest-style
+    "RET",     # flake8-return
+    "SIM",     # flake8-simplify
+    "ARG",     # flake8-unused-arguments
+    "PTH",     # flake8-use-pathlib
+    "ERA",     # eradicate
+    "RUF",     # Ruff-specific rules
+    "ASYNC",   # flake8-async
+]
+ignore = [
+    "S101",    # Use of assert detected (common in tests)
+    "S105",    # Hardcoded password (often false positives in tests)
+    "S106",    # Hardcoded password in func arg (often false positives)
+    "SIM117",  # Use with-statement for multiple context managers (sometimes less readable)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "ARG", "FBT", "PLR2004"]
+"scripts/*" = ["T201", "S603", "S607"]
+"examples/*" = ["T201"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["secure_mcp"]

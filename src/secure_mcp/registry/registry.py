@@ -7,7 +7,11 @@ from typing import Any
 from secure_mcp.errors import ToolNotFoundError
 from secure_mcp.hooks import HookManager
 from secure_mcp.schemas import ToolDefinition
-from secure_mcp.tools import build_command, compute_required_capabilities, validate_arguments
+from secure_mcp.tools import (
+    build_command,
+    compute_required_capabilities,
+    validate_arguments,
+)
 
 
 class ToolRegistry:
@@ -30,7 +34,9 @@ class ToolRegistry:
     def list_tools(self) -> list[ToolDefinition]:
         return list(self._tools.values())
 
-    def validate_arguments(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    def validate_arguments(
+        self, tool_name: str, arguments: dict[str, Any]
+    ) -> dict[str, Any]:
         self.get(tool_name)
         return validate_arguments(tool_name, arguments)
 
@@ -38,6 +44,8 @@ class ToolRegistry:
         self.get(tool_name)
         return build_command(tool_name, arguments)
 
-    def compute_required_capabilities(self, tool_name: str, arguments: dict[str, Any]) -> set[str]:
+    def compute_required_capabilities(
+        self, tool_name: str, arguments: dict[str, Any]
+    ) -> set[str]:
         self.get(tool_name)
         return compute_required_capabilities(tool_name, arguments)

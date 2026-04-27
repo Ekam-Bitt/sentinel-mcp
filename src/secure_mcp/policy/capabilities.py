@@ -38,7 +38,9 @@ def capability_allows(pattern: str, capability: str) -> bool:
     if pattern_parts[0] == "fs":
         return _filesystem_match(normalized_pattern, normalized_capability)
 
-    return normalized_pattern.endswith(":*") and normalized_capability.startswith(normalized_pattern[:-1])
+    return normalized_pattern.endswith(":*") and normalized_capability.startswith(
+        normalized_pattern[:-1]
+    )
 
 
 def _normalize_path_expr(path_expr: str) -> str:
